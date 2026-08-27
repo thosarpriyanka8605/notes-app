@@ -1,0 +1,45 @@
+pipeline {
+    agent { label "priya" }
+    stages {
+        stage("Checkout Code") {
+            steps {
+                git branch: 'main', url: 'https://github.com/thosarpriyanka8605/notes-app.git'
+            }
+        }
+        stage("Build") {
+            steps {
+                echo "Building the application"
+            }
+        }
+        stage("Test") {
+            steps {
+                echo "Testing the application"
+            }
+        }
+        stage("Build Docker Image") {
+            steps {
+                sh 'sg docker -c "docker build -t notes-app:latest ."'
+            }
+        }
+        stage("Deploy") {
+            steps {
+                sh '''
+                    sg docker -c "docker network inspect notes-network >/dev/null 2>&1 || docker network create notes-network"
+
+                    sg docker -c "docker ps -aq -f name=^mysql-db$" | grep -q . || {
+                        sg docker -c "docker run -d --name mysql-db --network notes-network -e MYSQL_ROOT_PASSWORD=rootpass123 -e MYSQL_DATABASE=notesdb -e MYSQL_USER=notesuser -e MYSQL_PASSWORD=notespass123 -p 3306:3306 mysql:8.0"
+                        sleep 15
+                    }
+                    sg docker -c "docker start mysql-db"
+
+                    sg docker -c "docker rm -f notes-app" || true
+                    sg docker -c "docker run -d --name notes-app --network notes-network -p 8080:8000 -e DB_HOST=mysql-db -e DB_NAME=notesdb -e DB_USER=notesuser -e DB_PASSWORD=notespass123 -e DB_PORT=3306 notes-app:latest"
+
+                    sleep 5
+                    sg docker -c "docker exec notes-app python3 manage.py migrate"
+                    sg docker -c "docker ps"
+                '''
+            }
+        }
+    }
+}
